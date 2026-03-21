@@ -1,45 +1,67 @@
-import axios from 'axios';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 
 const api = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: '/api',
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    if (error.response?.status === 401) {
-      const refreshToken = localStorage.getItem('refresh_token');
-      if (refreshToken) {
-        try {
-          const response = await axios.post(`${API_BASE_URL}/auth/refresh`, {
-            refresh_token: refreshToken,
-          });
-          const { access_token } = response.data;
-          localStorage.setItem('access_token', access_token);
-          error.config.headers.Authorization = `Bearer ${access_token}`;
-          return api.request(error.config);
-        } catch {
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('refresh_token');
-          window.location.href = '/login';
-        }
-      }
+api.interceptors.request.use(
+  (config) => {
+    const token = localStorage.getItem('uber_auth_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
     }
+    return config;
+  },
+  (error) => {
     return Promise.reject(error);
   }
 );
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalRequest = error.config;
+
+    if (error.response?.status === 401 && originalRequest) {
+      localStorage.removeItem('uber_auth_token');
+      localStorage.removeItem('uber_refresh_token');
+      window.location.href = '/login';
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+export interface ApiResponse<T> {
+  data: T;
+  message?: string;
+  success: boolean;
+}
+
+export const apiService = {
+  get<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+    return api.get<ApiResponse<T>>(url, config).then((response) => response.data.data);
+  },
+
+  post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+    return api.post<ApiResponse<T>>(url, data, config).then((response) => response.data.data);
+  },
+
+  put<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+    return api.put<ApiResponse<T>>(url, data, config).then((response) => response.data.data);
+  },
+
+  patch<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {
+    return api.patch<ApiResponse<T>>(url, data, config).then((response) => response.data.data);
+  },
+
+  delete<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+    return api.delete<ApiResponse<T>>(url, config).then((response) => response.data.data);
+  },
+};
 
 export default api;

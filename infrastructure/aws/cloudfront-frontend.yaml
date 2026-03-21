@@ -1,0 +1,162 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudFront distribution for Uber Clone Frontend'
+
+Resources:
+  FrontendDistribution:
+    Type: 'AWS::CloudFront::Distribution'
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_All
+        Comment: 'Uber Clone Frontend Distribution'
+        Logging:
+          Bucket: !Sub '${LoggingBucket}.s3.amazonaws.com'
+          IncludeCookies: true
+          Prefix: 'cloudfront-logs/'
+        DefaultCacheBehavior:
+          TargetOriginId: !Sub '${S3Bucket}.s3.amazonaws.com'
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachePolicyId: !Ref FrontendCachePolicy
+          OriginRequestPolicyId: !Ref FrontendOriginRequestPolicy
+          ResponseHeadersPolicyId: !Ref FrontendResponseHeadersPolicy
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+        Origins:
+          - DomainName: !Sub '${S3Bucket}.s3.amazonaws.com'
+            Id: !Sub '${S3Bucket}.s3.amazonaws.com'
+            S3OriginConfig:
+              OriginAccessIdentity: !Sub 'origin-access-identity/cloudfront/${CloudFrontOriginAccessIdentity}'
+        ViewerCertificate:
+          AcmCertificateArn: !Ref SSLCertificate
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Aliases:
+          - !Sub '${DomainName}'
+          - !Sub 'www.${DomainName}'
+
+  FrontendCachePolicy:
+    Type: 'AWS::CloudFront::CachePolicy'
+    Properties:
+      CachePolicyConfig:
+        Name: 'UberCloneFrontendCachePolicy'
+        MinTTL: 0
+        MaxTTL: 31536000
+        DefaultTTL: 86400
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          QueryStringConfig:
+            QueryStringBehavior: whitelist
+            QueryStrings:
+              - locale
+              - currency
+          CookiesConfig:
+            CookieBehavior: none
+          HeadersConfig:
+            HeaderBehavior: none
+
+  FrontendOriginRequestPolicy:
+    Type: 'AWS::CloudFront::OriginRequestPolicy'
+    Properties:
+      OriginRequestPolicyConfig:
+        Name: 'UberCloneFrontendOriginRequestPolicy'
+        CookiesConfig:
+          CookieBehavior: none
+        HeadersConfig:
+          HeaderBehavior: whitelist
+          Headers:
+            - Origin
+            - Accept-Language
+            - Accept-Encoding
+        QueryStringsConfig:
+          QueryStringBehavior: whitelist
+          QueryStrings:
+            - locale
+            - currency
+
+  FrontendResponseHeadersPolicy:
+    Type: 'AWS::CloudFront::ResponseHeadersPolicy'
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: 'UberCloneFrontendResponseHeadersPolicy'
+        CorsConfig:
+          Access-ControlAllowCredentials: true
+          AccessControlAllowMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          AccessControlAllowOrigins:
+            Items:
+              - '*'
+          AccessControlMaxAge: 600
+          AccessControlAllowHeaders:
+            Items:
+              - '*'
+        SecurityHeadersConfig:
+          XSSProtection:
+            Protection: true
+            ModeBlock: true
+          ContentTypeOptions:
+            Override: true
+          FrameOptions:
+            FrameOption: DENY
+          StrictTransportSecurity:
+            AccessControlMaxAge: 63072000
+            IncludeSubdomains: true
+            Preload: true
+          ReferrerPolicy:
+            ReferrerPolicy: same-origin
+
+  SSLCertificate:
+    Type: 'AWS::CertificateManager::Certificate'
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      SubjectAlternativeNames:
+        - !Sub '*.${DomainName}'
+
+  CloudFrontOriginAccessIdentity:
+    Type: 'AWS::CloudFront::CloudFrontOriginAccessIdentity'
+    Properties:
+      CloudFrontOriginAccessIdentityConfig:
+        Comment: 'OAI for Uber Clone Frontend'
+
+  LoggingBucket:
+    Type: 'AWS::S3::Bucket'
+    Properties:
+      BucketName: !Sub '${AWS::StackName}-cloudfront-logs'
+      LifecycleConfiguration:
+        Rules:
+          - Status: Enabled
+            ExpirationInDays: 365
+
+Outputs:
+  DistributionId:
+    Description: 'CloudFront Distribution ID'
+    Value: !Ref FrontendDistribution
+  DistributionDomain:
+    Description: 'CloudFront Distribution Domain Name'
+    Value: !GetAtt FrontendDistribution.DomainName
+  CloudFrontURL:
+    Description: 'CloudFront URL'
+    Value: !Sub 'https://${FrontendDistribution.DomainName}'
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: 'uber-clone.example.com'
+  S3Bucket:
+    Type: String
+    Default: 'uber-clone-frontend-prod'
